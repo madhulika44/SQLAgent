@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { askQuestion, getExamples, getHealth } from "./api";
-import ExampleSidebar from "./components/ExampleSidebar";
+import { askQuestion, getHealth } from "./api";
+import HistorySidebar from "./components/HistorySidebar";
 import InfoBar from "./components/InfoBar";
 import LoadingSteps from "./components/LoadingSteps";
 import MessageBox from "./components/MessageBox";
@@ -27,7 +27,6 @@ function statusOf(result) {
  *   loading    - true while waiting for the backend
  *   askError   - set when the request itself failed (backend down, 422, ...)
  *   history    - last 10 questions, newest first (in memory: gone after a page reload)
- *   examples   - GET /examples response, for the sidebar
  *   health     - last GET /health response; healthOffline = it couldn't be reached
  */
 export default function App() {
@@ -37,8 +36,6 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [askError, setAskError] = useState(null);
   const [history, setHistory] = useState([]);
-  const [examples, setExamples] = useState(null);
-  const [examplesError, setExamplesError] = useState(null);
   const [health, setHealth] = useState(null);
   const [healthOffline, setHealthOffline] = useState(false);
   const [schemaOpen, setSchemaOpen] = useState(false);
@@ -60,17 +57,6 @@ export default function App() {
     const timer = setInterval(checkHealth, HEALTH_CHECK_INTERVAL_MS);
     return () => clearInterval(timer);
   }, []);
-
-  // Load the example questions once. If the backend was down, try again when it comes back.
-  useEffect(() => {
-    if (examples || healthOffline) return;
-    getExamples()
-      .then((data) => {
-        setExamples(data);
-        setExamplesError(null);
-      })
-      .catch((error) => setExamplesError(error.message));
-  }, [examples, healthOffline]);
 
   function addToHistory(text, status) {
     setHistory((previous) => {
@@ -117,13 +103,7 @@ export default function App() {
       <SchemaPanel open={schemaOpen} onClose={closeSchema} />
 
       <aside className="app-sidebar">
-        <ExampleSidebar
-          examples={examples}
-          loadError={examplesError}
-          history={history}
-          onSelect={handleAsk}
-          disabled={loading}
-        />
+        <HistorySidebar history={history} onSelect={handleAsk} disabled={loading} />
       </aside>
 
       <main className="app-main">
@@ -142,7 +122,7 @@ export default function App() {
         {!loading && !result && !askError && (
           <div className="empty-state">
             <h2>Ask anything about orders, restaurants, riders or customers</h2>
-            <p>Type a question above, or pick an example on the left. The agent writes the SQL,
+            <p>Type a question above. The agent writes the SQL,
               runs it on SQL Server and shows you the answer.</p>
           </div>
         )}

@@ -26,6 +26,8 @@ class LLMResponse:
     provider: str      # "groq" or "gemini"
     model: str
     duration_ms: int
+    input_tokens: int | None = None    # as reported by the provider (for Langfuse)
+    output_tokens: int | None = None
 
 
 class LLMError(Exception):

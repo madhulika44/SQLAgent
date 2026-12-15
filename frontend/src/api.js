@@ -40,11 +40,6 @@ export function getHealth() {
   return request("/health");
 }
 
-/** GET /examples -> { by_persona: [{group, questions}], by_concept: [...] } */
-export function getExamples() {
-  return request("/examples");
-}
-
 /** GET /schema -> { database, tables: [{name, description, columns}], relationships } */
 export function getSchema() {
   return request("/schema");
@@ -55,7 +50,7 @@ export function refreshSchema() {
   return request("/schema/refresh", { method: "POST" });
 }
 
-/** POST /ask ->{ question, sql, explanation, columns, rows, chart, trace, error, ... } */
+/** POST /ask ->{ question, sql, explanation, columns, rows, trace, trace_url, error, ... } */
 export function askQuestion(question) {
   return request("/ask", { method: "POST", body: JSON.stringify({ question }) });
 }

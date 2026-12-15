@@ -20,3 +20,9 @@
 .info-bar__item--highlight strong {
   color: var(--color-warning);
 }
+
+.info-bar__link {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--color-primary-dark);
+}

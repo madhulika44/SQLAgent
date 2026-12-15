@@ -26,6 +26,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app import observability
 from app.agent import SQLAgent
 from app.chart import suggest_chart
 from app.config import get_settings
@@ -59,7 +60,11 @@ async def lifespan(app: FastAPI):
     except ValueError as exc:          # no API keys configured
         app.state.agent = None
         logger.error("Agent not available: %s", exc)
+
+    observability.check_connection()
     yield
+    # On shutdown: send traces still queued in the background, so none are lost.
+    observability.flush()
 
 
 app = FastAPI(

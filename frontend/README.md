@@ -2,11 +2,10 @@
 
 A dashboard for the SQL Agent, built for presenting on a projector. You ask a question in plain English and get:
 - the answer as a table;
-- a chart;
 - the generated SQL;
 - a step-by-step trace of what the agent did.
 
-**Stack:** React 19 + Vite (JavaScript), plain CSS with CSS variables, and Recharts for charts. There's no UI library and no TypeScript, so every piece is easy to follow.
+**Stack:** React 19 + Vite (JavaScript), plain CSS with CSS variables. There's no UI library and no TypeScript, so every piece is easy to follow.
 
 ## Run it
 
@@ -49,26 +48,24 @@ src/
     ├── LoadingSteps      animated "Loading schema -> Asking LLM -> ..." while waiting
     ├── InfoBar           provider · attempts · total time · rows
     ├── MessageBox        blue info / red error boxes
-    ├── ExampleSidebar    examples by persona / SQL concept + last 10 questions
-    ├── ResultTabs        Result · Chart · SQL · Agent Trace
+    ├── HistorySidebar    last 10 questions (click to ask again)
+    ├── ResultTabs        Result · SQL · Agent Trace
     ├── DataTable         formatted result table
-    ├── ChartView         bar / line / pie from the backend's chart suggestion (lazy-loaded)
     ├── SqlView           highlighted SQL + Copy button
     ├── TraceTimeline     vertical timeline of the agent's steps
     └── SchemaPanel       slide-in list of tables, columns and descriptions (GET /schema)
 ```
 
 ### How data flows
-1. **`App.jsx` holds the state.** That's the question, the latest answer, loading/error flags, history, examples and health. It passes values down to components as props.
-2. **Components report actions back** through callback props, such as `onSubmit` and `onSelect`. That way, clicking an example in the sidebar can fill the question box, even though the two components don't know about each other.
+1. **`App.jsx` holds the state.** That's the question, the latest answer, loading/error flags, history and health. It passes values down to components as props.
+2. **Components report actions back** through callback props, such as `onSubmit` and `onSelect`. That way, clicking a recent question in the sidebar can fill the question box, even though the two components don't know about each other.
 3. **Only `api.js` talks to the backend.** Each call returns parsed JSON or throws an `ApiError` with a readable message.
 
 ### Things worth knowing
 - **The loading animation is simulated.** `POST /ask` returns one response, so the browser can't see which step the agent is on. `LoadingSteps` advances on a timer, and the **real** step timings appear in the Agent Trace tab.
-- **The backend chooses the chart type** from the result's shape (`backend/app/chart.py`). `ChartView` only draws it. Bars switch to horizontal when category names are long, and the series colours always come in the same colour-blind-safe order.
 - **Numbers are formatted from the column name.** `...INR` / `Revenue` / `Amount` get ₹, `...Pct` gets %, and IDs and years get no commas. See `utils/format.js`.
-- **Recharts is lazy-loaded.** It's only downloaded the first time someone opens the Chart tab, which keeps the first page load small.
 - **History is kept in memory only.** Reloading the page clears it, by design for a demo.
+- **Demo questions live in [`EXAMPLE_QUESTIONS.txt`](../EXAMPLE_QUESTIONS.txt)**, not in the UI. Copy one into the question box to ask it.
 
 ## Troubleshooting
 

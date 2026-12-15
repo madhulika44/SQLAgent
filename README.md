@@ -165,6 +165,24 @@ CORS is enabled for `http://localhost:5173` (Vite) and `http://localhost:3000` (
 
 ---
 
+## Tracing with Langfuse (optional)
+
+Every question can be recorded in [Langfuse](https://cloud.langfuse.com) (free tier) as one trace: the full prompt, the model's reply, token usage, each retry, the validator's verdict and the query result. Unlike the Agent Trace tab, it's kept after the page is closed.
+
+1. Sign up at https://cloud.langfuse.com, create an organisation and a project.
+2. In the project, go to **Settings → API Keys → Create new API keys**.
+3. Put the keys in `.env`:
+   ```
+   LANGFUSE_PUBLIC_KEY=pk-lf-...
+   LANGFUSE_SECRET_KEY=sk-lf-...
+   LANGFUSE_BASE_URL=https://cloud.langfuse.com      # or https://us.cloud.langfuse.com for the US region
+   ```
+4. Restart the backend. The log shows `Langfuse tracing is on`, and each answer in the UI gets a **View in Langfuse ↗** link.
+
+With the keys empty, tracing is off and nothing else changes. The code is in [observability.py](backend/app/observability.py). Tests never send traces.
+
+---
+
 ## Troubleshooting
 
 ### "Data source name not found and no default driver specified" / `IM002`

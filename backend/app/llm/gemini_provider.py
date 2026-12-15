@@ -45,4 +45,7 @@ class GeminiProvider(LLMProvider):
             raise LLMError(self.name, f"{type(exc).__name__}: {exc}") from exc
 
         text = response.text or ""
-        return LLMResponse(text, self.name, self.model, int((time.perf_counter() - started) * 1000))
+        usage = response.usage_metadata
+        return LLMResponse(text, self.name, self.model, int((time.perf_counter() - started) * 1000),
+                           input_tokens=usage.prompt_token_count if usage else None,
+                           output_tokens=usage.candidates_token_count if usage else None)

@@ -16,6 +16,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from app import observability
 from app.config import Settings
 from app.llm.base import ChatMessage, LLMError, LLMProvider, LLMResponse
 from app.llm.gemini_provider import GeminiProvider
@@ -73,7 +74,20 @@ class LLMRouter:
         return self.providers[0]
 
     def _try(self, provider: LLMProvider, system_prompt: str, messages: list[ChatMessage]) -> LLMResponse:
-        response = provider.generate(system_prompt, messages)
+        # Recorded in Langfuse as a "generation": the full prompt, the reply and token usage.
+        chat = [{"role": "system", "content": system_prompt}]
+        chat += [{"role": m.role, "content": m.content} for m in messages]
+        with observability.observe(f"llm:{provider.name}", as_type="generation", input=chat,
+                                   model=provider.model,
+                                   model_parameters={"temperature": provider.temperature}) as generation:
+            try:
+                response = provider.generate(system_prompt, messages)
+            except LLMError as exc:
+                generation.update(level="ERROR", status_message=exc.message)
+                raise
+            usage = {"input": response.input_tokens, "output": response.output_tokens}
+            generation.update(output=response.text,
+                              usage_details={k: v for k, v in usage.items() if v is not None})
         logger.info("LLM answered: provider=%s model=%s in %d ms",
                     response.provider, response.model, response.duration_ms)
         return response

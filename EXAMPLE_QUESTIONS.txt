@@ -1,0 +1,105 @@
+SQL Agent - Example questions
+==============================
+The 22 demo questions that were shown in the UI sidebar, grouped by persona.
+Each one targets a pattern planted in the sample data (data_generator/PLANTED_INSIGHTS.md).
+Copy a question into the question box to ask it.
+
+
+## City Manager
+
+1. Total orders and delivered revenue by city
+   SQL concepts: GROUP BY, JOINs
+   What to look for: Bengaluru and Mumbai lead; Ahmedabad (newest city) is smallest. Hyderabad's revenue is high for its order count (biryani).
+
+2. Show Ahmedabad's monthly orders with month-over-month growth percentage
+   SQL concepts: Window functions, CTEs, Date functions
+   What to look for: Launched in January; grows ~15-25% every month (LAG compares each month with the previous one).
+
+3. Compare average daily orders on weekends vs weekdays
+   SQL concepts: Date functions, CTEs
+   What to look for: Weekends are ~35% busier than weekdays.
+
+4. Show Mumbai's total orders per month
+   SQL concepts: Date functions, GROUP BY
+   What to look for: Clear dip in July (monsoon) and a peak in the Diwali month (October).
+
+5. Running total of delivered revenue by month for Bengaluru
+   SQL concepts: Window functions, Date functions
+   What to look for: SUM(...) OVER (ORDER BY month) builds a cumulative revenue curve.
+
+
+## Operations
+
+6. How many orders do we get in each hour of the day?
+   SQL concepts: Date functions, GROUP BY
+   What to look for: Lunch spike 12-14h, bigger dinner spike 20-21h, almost nothing 2-6h.
+
+7. Which 10 delivery partners have the highest average delivery time (minimum 20 deliveries), with their average delivery rating?
+   SQL concepts: HAVING, JOINs
+   What to look for: A group of consistently slow riders: 60+ minutes and ~2.3 stars vs ~41 minutes / ~4.1 stars normally.
+
+8. Average delivery time by distance band: 0-3 km, 3-6 km, 6-9 km and 9+ km
+   SQL concepts: GROUP BY, Date functions
+   What to look for: Delivery time rises steadily with distance.
+
+9. What are the top cancellation reasons for cancelled orders?
+   SQL concepts: GROUP BY
+   What to look for: 'Customer changed mind' and 'Restaurant took too long' lead.
+
+10. Which delivery partners have not delivered any order in the last 30 days, and are they still marked as active?
+   SQL concepts: LEFT JOIN / NOT EXISTS, Date functions
+   What to look for: ~44 idle riders, all already marked inactive - a nice data-quality check (no active rider is idle).
+
+11. What share of payments uses each payment method, and how many payments failed per method?
+   SQL concepts: GROUP BY, Window functions
+   What to look for: UPI ~55%; failed payments are mostly Card and NetBanking.
+
+
+## Marketing
+
+12. For each coupon, how many times was it used and what percentage of uses were on the customer's first order?
+   SQL concepts: Window functions, CTEs, LEFT JOIN / NOT EXISTS
+   What to look for: WELCOME50 and FIRSTBITE are 100% first orders (ROW_NUMBER numbers each customer's orders).
+
+13. For customers whose first order used a coupon, what percentage ordered again, by coupon?
+   SQL concepts: CTEs, Window functions
+   What to look for: MEGA60 brought one-time deal hunters: only ~33% repeat vs ~95% for other coupons.
+
+14. Which coupons have never been used?
+   SQL concepts: LEFT JOIN / NOT EXISTS
+   What to look for: SUMMER25 - it expired before the data starts.
+
+15. How many customers have not ordered in the last 60 days, by city?
+   SQL concepts: CTEs, Date functions, JOINs
+   What to look for: About 20% of customers who ever ordered have churned.
+
+16. Compare average orders per customer for premium vs regular members
+   SQL concepts: GROUP BY, CTEs
+   What to look for: Premium members order ~2.5x as often (~27 vs ~11 orders).
+
+17. What percentage of payments are cash on delivery in each city?
+   SQL concepts: GROUP BY, JOINs
+   What to look for: COD is far higher in Kolkata (~29%) and Ahmedabad (~25%) than elsewhere (~12%).
+
+
+## Restaurant Partnerships
+
+18. Which restaurants have the highest cancellation rate (minimum 100 orders), and what is their average food rating?
+   SQL concepts: HAVING, JOINs, CTEs
+   What to look for: Six problem restaurants: 20-26% cancellations AND ~2.2 star food ratings.
+
+19. Top 3 restaurants by delivered revenue in each city
+   SQL concepts: Window functions, CTEs, JOINs
+   What to look for: ROW_NUMBER() OVER (PARTITION BY city ...) picks the top 3 per city.
+
+20. What is the most popular cuisine in each city by number of orders?
+   SQL concepts: Window functions, CTEs, JOINs
+   What to look for: Local favourites: Biryani in Hyderabad, Bengali in Kolkata, Gujarati in Ahmedabad.
+
+21. Find restaurants with the same name in different cities (chain outlets)
+   SQL concepts: Self-join, JOINs
+   What to look for: Joining Restaurants to itself finds chains like Biryani Junction and Dosa Express.
+
+22. Which pure-veg restaurants have an average food rating above 4.3 with at least 50 ratings?
+   SQL concepts: HAVING, JOINs
+   What to look for: Highlights the best-rated vegetarian partners.

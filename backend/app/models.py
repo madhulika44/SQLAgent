@@ -56,6 +56,7 @@ class AskResponse(BaseModel):
     total_time_ms: int
     trace: list[TraceStepModel]
     error: str | None
+    trace_url: str | None = None      # this run in Langfuse (None when tracing is off)
     chart: ChartSuggestion
 
 

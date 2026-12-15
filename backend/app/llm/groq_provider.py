@@ -38,4 +38,7 @@ class GroqProvider(LLMProvider):
             raise LLMError(self.name, str(exc)) from exc
 
         text = completion.choices[0].message.content or ""
-        return LLMResponse(text, self.name, self.model, int((time.perf_counter() - started) * 1000))
+        usage = completion.usage
+        return LLMResponse(text, self.name, self.model, int((time.perf_counter() - started) * 1000),
+                           input_tokens=usage.prompt_tokens if usage else None,
+                           output_tokens=usage.completion_tokens if usage else None)

@@ -15,6 +15,9 @@ sqlglot==30.25.0           # parses T-SQL so we can validate generated queries
 groq==1.7.0                # Groq LLM SDK (default provider)
 google-genai==2.33.0       # Google Gemini SDK (fallback provider)
 
+# --- Tracing ---
+langfuse==5.3.0            # records every question, prompt, reply and token count in Langfuse
+
 # --- Phase 4: API ---
 fastapi==0.162.0
 uvicorn[standard]==0.54.0

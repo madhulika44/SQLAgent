@@ -18,6 +18,12 @@ export default function InfoBar({ result }) {
           <strong>{item.value}</strong>
         </span>
       ))}
+      {/* Only present when the backend has Langfuse keys configured. */}
+      {result.trace_url && (
+        <a className="info-bar__link" href={result.trace_url} target="_blank" rel="noreferrer">
+          View in Langfuse ↗
+        </a>
+      )}
     </div>
   );
 }

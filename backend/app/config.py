@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     query_timeout_seconds: int = 30
     schema_sample_max_distinct: int = 20
 
+    # --- Langfuse tracing (optional: off when the keys are empty) ---
+    langfuse_public_key: str = ""
+    langfuse_secret_key: SecretStr = SecretStr("")
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+
     # --- API (Phase 4) ---
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
     log_level: str = "INFO"

@@ -13,6 +13,7 @@ import json
 import logging
 import sys
 
+from app import observability
 from app.agent import AgentResult, SQLAgent
 from app.config import get_settings
 from app.schema_loader import get_schema
@@ -91,6 +92,10 @@ def main() -> int:
         print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
     else:
         print_result(result, args.rows, show_trace=not args.no_trace)
+        if result.trace_url:
+            print(f"\nLANGFUSE   : {result.trace_url}")
+    # The CLI exits right away: send queued traces first, or they'd be lost.
+    observability.flush()
     return 1 if result.error else 0
 
 
