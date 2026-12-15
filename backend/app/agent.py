@@ -30,6 +30,7 @@ import time
 from dataclasses import asdict, dataclass, field
 
 from app import observability, prompts
+from app import business_rules, connections
 from app.config import Settings, get_settings
 from app.db import DatabaseError, run_query
 from app.llm import AllProvidersFailedError, ChatMessage, LLMRouter
@@ -67,6 +68,8 @@ class AgentResult:
     trace: list[TraceStep] = field(default_factory=list)
     error: str | None = None
     trace_url: str | None = None      # link to this run in Langfuse (None if tracing is off)
+    rules_applied: list[str] = field(default_factory=list)   # rules taught from the UI, sent to the LLM
+    assumptions: list[str] = field(default_factory=list)     # definitions the LLM chose itself (shown in the UI)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -76,8 +79,8 @@ class ResponseFormatError(Exception):
     """The LLM's reply wasn't the JSON object we asked for."""
 
 
-def parse_llm_response(text: str) -> tuple[str | None, str]:
-    """Extract (sql, explanation) from the model's reply.
+def parse_llm_response(text: str) -> tuple[str | None, str, list[str]]:
+    """Extract (sql, explanation, assumptions) from the model's reply.
 
     We asked for pure JSON, but models sometimes wrap it in ```json fences or
     add a sentence before it, so we look for the outermost {...} block."""
@@ -97,7 +100,12 @@ def parse_llm_response(text: str) -> tuple[str | None, str]:
         raise ResponseFormatError('"sql" must be a string or null')
     sql = sql.strip() if sql else None
     explanation = str(data.get("explanation") or "").strip()
-    return sql or None, explanation
+    # Optional: older replies (and some models) leave it out, which is fine.
+    assumptions = data.get("assumptions") or []
+    if isinstance(assumptions, str):
+        assumptions = [assumptions]
+    assumptions = [str(a).strip() for a in assumptions if isinstance(a, (str, int, float)) and str(a).strip()]
+    return sql or None, explanation, assumptions
 
 
 class SQLAgent:
@@ -111,19 +119,23 @@ class SQLAgent:
     def ask(self, question: str) -> AgentResult:
         started = time.perf_counter()
         result = AgentResult(question=(question or "").strip())
-        with observability.observe("sql-agent", as_type="agent", input={"question": result.question}) as run:
+        # Capture the active connection once, so switching databases in the UI
+        # while this question runs can't mix one database's schema with another's.
+        profile = connections.get_active()
+        with observability.observe("sql-agent", as_type="agent", input={"question": result.question},
+                                   metadata={"database": profile.database, "server": profile.server}) as run:
             try:
-                self._run(result)
+                self._run(result, profile)
             except Exception as exc:     # last-resort safety net: never crash the caller
                 logger.exception("Unexpected agent error")
                 result.error = f"Unexpected error: {type(exc).__name__}"
                 self._add(result, "agent", "error", f"Unexpected error: {exc}")
             result.total_time_ms = int((time.perf_counter() - started) * 1000)
             run.update(
-                output={"sql": result.sql, "explanation": result.explanation,
+                output={"sql": result.sql, "explanation": result.explanation, "assumptions": result.assumptions,
                         "row_count": result.row_count, "error": result.error},
                 metadata={"provider": result.provider, "attempts": result.attempts,
-                          "total_time_ms": result.total_time_ms},
+                          "total_time_ms": result.total_time_ms, "rules_applied": result.rules_applied},
                 level="ERROR" if result.error else "DEFAULT",
                 status_message=result.error,
             )
@@ -133,7 +145,7 @@ class SQLAgent:
     # -----------------------------------------------------------------
     # The loop
     # -----------------------------------------------------------------
-    def _run(self, result: AgentResult) -> None:
+    def _run(self, result: AgentResult, profile: connections.ConnectionProfile) -> None:
         # Step 0: sanity-check the question itself.
         if not result.question:
             result.error = "Please enter a question."
@@ -144,10 +156,10 @@ class SQLAgent:
 
         # Step 1: schema (cached after the first call).
         t = time.perf_counter()
-        was_cached = is_schema_cached()
+        was_cached = is_schema_cached(profile)
         with observability.observe("load_schema", metadata={"cached": was_cached}) as span:
             try:
-                schema = get_schema()
+                schema = get_schema(profile)
             except DatabaseError as exc:
                 result.error = f"Could not read the database schema: {exc}"
                 self._add(result, "load_schema", "error", result.error, t)
@@ -157,10 +169,16 @@ class SQLAgent:
                   f"{len(schema.tables)} tables, {len(schema.relationships)} relationships "
                   f"({'from cache' if was_cached else 'read from database'})", t)
 
-        # Step 2: system prompt = rules + schema. Conversation starts with the question.
+        # Step 2: system prompt = rules + schema + business context (+ rules taught from the UI).
         t = time.perf_counter()
+        result.rules_applied = [rule["text"] for rule in business_rules.list_rules(profile)]
+        if result.rules_applied:
+            self._add(result, "apply_rules", "info",
+                      f"{len(result.rules_applied)} rule(s) taught by users added to the prompt: "
+                      + "; ".join(result.rules_applied), t, data={"rules": result.rules_applied})
         system_prompt = prompts.build_system_prompt(schema.to_prompt_text(), schema.database,
-                                                    self.settings.agent_max_rows)
+                                                    self.settings.agent_max_rows, profile.business_context,
+                                                    result.rules_applied)
         messages = [ChatMessage("user", prompts.build_question_message(result.question))]
         self._add(result, "build_prompt", "ok",
                   f"System prompt with schema: {len(system_prompt):,} characters "
@@ -200,7 +218,7 @@ class SQLAgent:
                 # 3b. Parse the JSON reply.
                 t = time.perf_counter()
                 try:
-                    sql, explanation = parse_llm_response(response.text)
+                    sql, explanation, assumptions = parse_llm_response(response.text)
                 except ResponseFormatError as exc:
                     last_problem = f"Unusable LLM reply: {exc}"
                     self._add(result, "parse_response", "error", last_problem, t, attempt,
@@ -209,6 +227,7 @@ class SQLAgent:
                     attempt_span.update(level="WARNING", status_message=last_problem)
                     continue
                 result.explanation = explanation
+                result.assumptions = assumptions
                 if sql is None:
                     # The model declined: unanswerable, or a request to modify data.
                     result.sql = None
@@ -239,7 +258,7 @@ class SQLAgent:
                 t = time.perf_counter()
                 with observability.observe("execute_sql", as_type="tool", input=check.sql) as span:
                     try:
-                        query = run_query(check.sql, self.settings.agent_max_rows, self.settings)
+                        query = run_query(check.sql, self.settings.agent_max_rows, self.settings, profile)
                     except DatabaseError as exc:
                         db_error = str(exc)
                         span.update(level="ERROR", status_message=db_error)

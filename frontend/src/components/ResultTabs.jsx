@@ -1,14 +1,18 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import DataTable from "./DataTable";
 import SqlView from "./SqlView";
 import TraceTimeline from "./TraceTimeline";
 import "./ResultTabs.css";
 
+// Recharts is big (~400 kB). lazy() loads ChartView - and Recharts with it -
+// only the first time the Chart tab is opened, so the app starts faster.
+const ChartView = lazy(() => import("./ChartView"));
+
 /**
- * The three views of one answer: Result, SQL, Agent Trace.
+ * The four views of one answer: Result, Chart, SQL, Agent Trace.
  *
  * Which tabs exist depends on the answer:
- *   - success           -> all three, starting on Result
+ *   - success           -> all four, starting on Result
  *   - error             -> SQL (if any was generated) + Trace, starting on Trace
  *   - declined (no SQL) -> Trace only
  *
@@ -24,6 +28,7 @@ export default function ResultTabs({ result }) {
 
   const tabs = [
     hasData && { id: "result", label: "Result" },
+    hasData && { id: "chart", label: "Chart" },
     result.sql && { id: "sql", label: "SQL" },
     { id: "trace", label: "Agent Trace", badge: traceEvents || null },
   ].filter(Boolean);
@@ -53,6 +58,12 @@ export default function ResultTabs({ result }) {
             {result.explanation && <p className="result-explanation">{result.explanation}</p>}
             <DataTable columns={result.columns} rows={result.rows} truncated={result.truncated} />
           </>
+        )}
+        {activeTab === "chart" && (
+          // Suspense shows the fallback while the chart code is still downloading.
+          <Suspense fallback={<p className="placeholder">Loading chart...</p>}>
+            <ChartView chart={result.chart} columns={result.columns} rows={result.rows} />
+          </Suspense>
         )}
         {activeTab === "sql" && <SqlView sql={result.sql} />}
         {activeTab === "trace" && (

@@ -146,6 +146,7 @@ All of these run from `backend/` with the venv active, except the last one.
 |---|---|
 | Ask from the terminal | `python -m app.cli "Top 5 most ordered dishes in Hyderabad"` |
 | See the schema the LLM receives | `python -m app.cli --show-schema` |
+| Check the Langfuse keys | `python -m app.cli --check-langfuse` |
 | Get the full JSON result | `python -m app.cli "..." --json` |
 | Run the fast tests (no LLM needed) | `pytest -m "not e2e"` |
 | Run all tests (uses LLM quota) | `pytest` |
@@ -160,8 +161,51 @@ All of these run from `backend/` with the venv active, except the last one.
 | POST | `/schema/refresh` | Reload the schema cache after changing the database |
 | POST | `/ask` | `{"question": "..."}` → `sql`, `explanation`, `columns`, `rows`, `chart`, `trace`, `error`, ... |
 | GET | `/examples` | 22 curated demo questions, grouped by persona and by SQL concept |
+| GET | `/connection` | The database the agent is using now (never the password) |
+| POST | `/connection/test` | Try a server/database/login: read-only check and table list with token estimates |
+| POST | `/connection` | Switch the agent to that database, with the selected tables and business context |
+| POST | `/connection/reset` | Back to the demo database from `.env` |
+| GET | `/rules` | Business rules taught for the current database |
+| POST | `/rules` | Teach a rule: `{"text": "...", "question": "..."}` |
+| DELETE | `/rules/{id}` | Forget a rule |
 
 CORS is enabled for `http://localhost:5173` (Vite) and `http://localhost:3000` (React).
+
+---
+
+## Connect your own database
+
+The agent isn't tied to FoodDeliveryDB. Click **🗄 FoodDeliveryDB** in the header to point it at any SQL Server database:
+
+1. Enter the **server**, **database** and a **SQL login** (or use **Windows authentication**, which logs in as the account the backend runs as). Click **Test connection**.
+2. The backend logs in, checks whether the login **can change data**, and lists every table with an estimate of how many prompt tokens it adds.
+3. **Pick the tables** your questions need. Every selected table is sent to the LLM with each question, and Groq's free tier allows about 8,000 tokens a minute, so the panel warns when a selection gets large.
+4. Optionally add **business context**: rules the schema can't express, like *"Revenue = SUM(NetAmount) of Paid invoices. Amounts are in USD."* For the demo database, that's where the food-delivery rules live (`FOOD_DELIVERY_CONTEXT` in [prompts.py](backend/app/prompts.py)).
+5. Click **Connect**. Answers, history and the schema panel now use the new database. **Back to the demo database** (or restarting the backend) switches back.
+
+How it stays safe with someone else's login:
+- **The password stays in the backend's memory.** It's never written to disk, logged, sent to Langfuse or returned by the API.
+- **A login that can write gets a warning** (sysadmin, db_owner, db_datawriter, INSERT/UPDATE/DELETE/ALTER permissions). A read-only login is still the recommendation.
+- **The validator still allows only one SELECT**, and **every query runs in a transaction that is always rolled back**, so even a write that got past the validator would be undone.
+- **`ALLOW_CUSTOM_CONNECTIONS=false`** in `.env` turns the feature off, for when people who shouldn't choose the database can reach the API.
+
+One active connection is shared by the whole API, which is right for a single-user demo tool. A multi-user product would keep one per user session.
+
+**Demo idea:** install a free sample database such as **AdventureWorksLT** or **Northwind**, connect it live, and ask a question about it. The agent has never seen it, and nothing in the code changes.
+
+---
+
+## Teach the agent a business rule
+
+Some answers use valid SQL but the wrong business definition. Ask *"How many deliveries were late last month?"* and the agent says it doesn't know what "late" means, or guesses a threshold. Under every answer there's a **✎ Wrong answer? Teach the agent a rule** button:
+
+1. Type the rule, e.g. *"A delivery is late if it was delivered more than 45 minutes after the order was placed."*
+2. Click **Save rule and ask again**. The rule is saved for the **current database** and the question runs again.
+3. The new answer shows **Taught rules used: 1** above the result, and the Agent Trace has an **Apply taught rules** step.
+
+The rule is added to the prompt of **every later question on that database**, so it's taught once, not fixed per question. Rules are stored in `backend/data/business_rules.json` (git-ignored) and survive restarts. They're listed in the **🗄 database panel**, each with a **Remove** button, so you can reset them before a demo. In the prompt, taught rules come after the database's business context and override it.
+
+API: `GET /rules`, `POST /rules` (`{"text": "...", "question": "..."}`), `DELETE /rules/{id}`, always for the database in use.
 
 ---
 
@@ -177,7 +221,8 @@ Every question can be recorded in [Langfuse](https://cloud.langfuse.com) (free t
    LANGFUSE_SECRET_KEY=sk-lf-...
    LANGFUSE_BASE_URL=https://cloud.langfuse.com      # or https://us.cloud.langfuse.com for the US region
    ```
-4. Restart the backend. The log shows `Langfuse tracing is on`, and each answer in the UI gets a **View in Langfuse ↗** link.
+4. Check the keys: from `backend/`, run `python -m app.cli --check-langfuse`. It prints `Langfuse tracing is on`, or says why not (keys missing, keys rejected, or Langfuse unreachable).
+5. Restart the backend. Each answer in the UI now gets a **View in Langfuse ↗** link.
 
 With the keys empty, tracing is off and nothing else changes. The code is in [observability.py](backend/app/observability.py). Tests never send traces.
 
@@ -234,6 +279,6 @@ Before a demo, run `python scripts\run_demo_questions.py` and check `demo_result
 
 ## Security notes
 - **Secrets live only in `.env`**, which is git-ignored. Never commit it.
-- **The agent never uses an admin connection.** Only `data_generator/seed_data.py` does, for seeding.
+- **The demo database is queried with the read-only login.** Only `data_generator/seed_data.py` uses an admin connection, for seeding. A database connected from the UI uses whatever login you enter; see [Connect your own database](#connect-your-own-database).
 - **The API never returns stack traces.** Errors are logged server-side and the client gets a generic message.
 - **The validator and the read-only login are independent.** Each one alone blocks writes.

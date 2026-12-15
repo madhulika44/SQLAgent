@@ -1,0 +1,249 @@
+/* The panel shell (slide-in, header, body) comes from SchemaPanel.css. */
+
+.conn-current,
+.conn-form,
+.conn-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+}
+
+.conn-section-title {
+  margin: 0;
+  font-size: var(--font-size-base);
+}
+
+.conn-current__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.conn-current__db {
+  margin: 0;
+}
+
+.conn-badge {
+  padding: 2px var(--space-3);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  border-radius: var(--radius-pill);
+}
+
+.conn-badge--ok {
+  color: var(--color-success);
+  background: var(--color-success-soft);
+}
+
+.conn-badge--warn {
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+
+.conn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+@media (max-width: 640px) {
+  .conn-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.conn-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.conn-field input,
+.conn-field textarea,
+.conn-table-tools input {
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  font-weight: 400;
+  font-size: var(--font-size-base);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  outline: none;
+}
+
+.conn-field textarea {
+  resize: vertical;
+}
+
+.conn-field input:focus,
+.conn-field textarea:focus,
+.conn-table-tools input:focus {
+  border-color: var(--color-primary);
+}
+
+.conn-auth {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-size: var(--font-size-sm);
+}
+
+.conn-auth legend {
+  margin-bottom: var(--space-1);
+  font-weight: 600;
+}
+
+.conn-auth label,
+.conn-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.conn-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.conn-ok {
+  margin: 0;
+  font-weight: 600;
+  color: var(--color-success);
+}
+
+.conn-button {
+  align-self: flex-start;
+  padding: var(--space-2) var(--space-5);
+  font-weight: 600;
+  color: #fff;
+  background: var(--color-primary);
+  border: none;
+  border-radius: var(--radius);
+}
+
+.conn-button:hover:not(:disabled) {
+  background: var(--color-primary-dark);
+}
+
+.conn-button:disabled {
+  opacity: 0.5;
+}
+
+.conn-button--secondary {
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+}
+
+.conn-button--secondary:hover:not(:disabled) {
+  background: var(--color-border);
+}
+
+.conn-table-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.conn-table-tools input {
+  flex: 1;
+  min-width: 0;
+}
+
+.conn-link {
+  padding: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-primary-dark);
+  background: none;
+  border: none;
+}
+
+.conn-tables {
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.conn-tables li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.conn-tables label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+}
+
+.conn-tables label:hover {
+  background: var(--color-surface-muted);
+}
+
+.conn-tables__name {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.conn-tables__meta {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.conn-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-sm);
+  border-radius: var(--radius);
+}
+
+.conn-meter--ok {
+  color: var(--color-success);
+  background: var(--color-success-soft);
+}
+
+.conn-meter--warn {
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+
+.conn-meter--over {
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.conn-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conn-rules li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.conn-rules li + li {
+  border-top: 1px solid var(--color-border);
+}

@@ -11,6 +11,13 @@ Endpoints:
     POST /schema/refresh   re-read the schema from the database
     POST /ask              {"question": "..."} -> SQL, results, chart, trace
     GET  /examples         curated demo questions by persona and SQL concept
+    GET  /connection       the database the agent is using now (never the password)
+    POST /connection/test  try a server/database/login: read-only check + table list
+    POST /connection       switch the agent to that database (selected tables only)
+    POST /connection/reset back to the demo database from .env
+    GET  /rules            business rules taught for the current database
+    POST /rules            teach a rule (used by every later question on this database)
+    DELETE /rules/{id}     forget a rule
 
 Error-handling policy: the client never sees a Python stack trace. Expected
 problems (bad SQL, LLM down) come back inside the /ask response's `error`
@@ -26,15 +33,16 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app import observability
+from app import business_rules, connections, observability
 from app.agent import SQLAgent
 from app.chart import suggest_chart
 from app.config import get_settings
-from app.db import DatabaseError, check_connection
+from app.db import DatabaseError, check_connection, check_write_access
 from app.examples import get_examples
 from app.llm import LLMRouter
-from app.models import AskRequest, AskResponse, ExamplesResponse, HealthResponse, SchemaResponse
-from app.schema_loader import get_schema, is_schema_cached, refresh_schema
+from app.models import (AskRequest, AskResponse, ConnectionInfo, ConnectionRequest, ConnectionTestResponse,
+                        ExamplesResponse, HealthResponse, Rule, RuleRequest, RulesResponse, SchemaResponse)
+from app.schema_loader import get_schema, is_schema_cached, list_tables, load_schema, refresh_schema, set_cached_schema
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level.upper(),
@@ -168,3 +176,131 @@ def ask(body: AskRequest, request: Request):
 @app.get("/examples", response_model=ExamplesResponse, tags=["Agent"])
 def examples():
     return get_examples()
+
+
+# ---------------------------------------------------------------------
+# Connecting another database
+# ---------------------------------------------------------------------
+def connection_info(profile: connections.ConnectionProfile) -> dict:
+    return {**profile.public_dict(), "custom_connections_allowed": settings.allow_custom_connections}
+
+
+def require_custom_connections() -> None:
+    if not settings.allow_custom_connections:
+        raise HTTPException(status_code=403,
+                            detail="Connecting other databases is turned off (ALLOW_CUSTOM_CONNECTIONS=false).")
+
+
+def profile_from_request(body: ConnectionRequest) -> connections.ConnectionProfile:
+    if body.auth == "sql" and not body.username:
+        raise HTTPException(status_code=400, detail="Enter a username, or choose Windows authentication.")
+    return connections.ConnectionProfile(
+        server=body.server,
+        database=body.database,
+        auth=body.auth,
+        username=body.username if body.auth == "sql" else "",
+        password=body.password.get_secret_value() if body.auth == "sql" else "",
+        trust_server_certificate=body.trust_server_certificate,
+        tables=tuple(body.tables) if body.tables is not None else None,
+        business_context=body.business_context.strip(),
+    )
+
+
+def login_and_check(profile: connections.ConnectionProfile) -> tuple[str, list[str]]:
+    """Log in, then find out whether the login could change data. 400 if it can't log in."""
+    ok, message = check_connection(settings, profile)
+    if not ok:
+        raise HTTPException(status_code=400, detail=f"Could not connect: {message}")
+    try:
+        return message, check_write_access(settings, profile)
+    except DatabaseError as exc:
+        raise HTTPException(status_code=400, detail=f"Connected, but could not check permissions: {exc}") from exc
+
+
+@app.get("/connection", response_model=ConnectionInfo, tags=["Connection"])
+def get_connection_info():
+    return connection_info(connections.get_active())
+
+
+@app.post("/connection/test", response_model=ConnectionTestResponse, tags=["Connection"])
+def test_connection(body: ConnectionRequest):
+    """Check a connection without switching to it, and list its tables for the picker."""
+    require_custom_connections()
+    profile = profile_from_request(body)
+    message, write_access = login_and_check(profile)
+    try:
+        tables = list_tables(profile, settings)
+    except DatabaseError as exc:
+        raise HTTPException(status_code=400, detail=f"Connected, but could not list the tables: {exc}") from exc
+    logger.info("Connection test: %s/%s ok, %d tables, write access: %s",
+                profile.server, profile.database, len(tables), write_access or "none")
+    return {"message": message, "read_only": not write_access, "write_access": write_access, "tables": tables}
+
+
+@app.post("/connection", response_model=ConnectionInfo, tags=["Connection"])
+def connect(body: ConnectionRequest):
+    """Switch the agent to another database. The switch only happens once its
+    schema has loaded, so a failed attempt leaves the current database in place."""
+    require_custom_connections()
+    if body.tables is not None and not body.tables:
+        raise HTTPException(status_code=400, detail="Select at least one table.")
+    profile = profile_from_request(body)
+    _, write_access = login_and_check(profile)
+    profile = connections.with_write_access(profile, write_access)
+
+    if profile.tables is not None:
+        known = {t["name"] for t in list_tables(profile, settings)}
+        unknown = sorted(set(profile.tables) - known)
+        if unknown:
+            raise HTTPException(status_code=400, detail=f"Unknown table(s): {', '.join(unknown)}")
+    try:
+        schema = load_schema(settings, profile)
+    except DatabaseError as exc:
+        raise HTTPException(status_code=400, detail=f"Could not read the schema: {exc}") from exc
+    if not schema.tables:
+        raise HTTPException(status_code=400, detail="This database has no tables the agent can use.")
+
+    set_cached_schema(profile, schema)
+    connections.set_active(profile)
+    logger.info("Switched to %s/%s: %d tables, read-only: %s",
+                profile.server, profile.database, len(schema.tables), not write_access)
+    return connection_info(profile)
+
+
+@app.post("/connection/reset", response_model=ConnectionInfo, tags=["Connection"])
+def reset_connection():
+    """Back to the demo database from .env."""
+    profile = connections.reset_to_default()
+    logger.info("Switched back to the default database %s", profile.database)
+    return connection_info(profile)
+
+
+# ---------------------------------------------------------------------
+# Business rules taught from the UI
+# ---------------------------------------------------------------------
+@app.get("/rules", response_model=RulesResponse, tags=["Rules"])
+def get_rules():
+    profile = connections.get_active()
+    return {"database": profile.database, "rules": business_rules.list_rules(profile)}
+
+
+@app.post("/rules", response_model=Rule, tags=["Rules"])
+def add_rule(body: RuleRequest):
+    """Teach the agent a business rule for the current database. Every later
+    question on this database gets it in the prompt."""
+    profile = connections.get_active()
+    try:
+        rule = business_rules.add_rule(profile, body.text, body.question)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    logger.info("Rule taught for %s: %s", profile.database, rule["text"])
+    return rule
+
+
+@app.delete("/rules/{rule_id}", tags=["Rules"])
+def delete_rule(rule_id: str):
+    profile = connections.get_active()
+    if not business_rules.delete_rule(profile, rule_id):
+        raise HTTPException(status_code=404, detail="No rule with that ID for this database.")
+    logger.info("Rule %s removed for %s", rule_id, profile.database)
+    return {"deleted": rule_id}

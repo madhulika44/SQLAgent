@@ -2,10 +2,11 @@
 
 A dashboard for the SQL Agent, built for presenting on a projector. You ask a question in plain English and get:
 - the answer as a table;
+- a chart;
 - the generated SQL;
 - a step-by-step trace of what the agent did.
 
-**Stack:** React 19 + Vite (JavaScript), plain CSS with CSS variables. There's no UI library and no TypeScript, so every piece is easy to follow.
+**Stack:** React 19 + Vite (JavaScript), plain CSS with CSS variables, and Recharts for charts. There's no UI library and no TypeScript, so every piece is easy to follow.
 
 ## Run it
 
@@ -49,11 +50,15 @@ src/
     ├── InfoBar           provider · attempts · total time · rows
     ├── MessageBox        blue info / red error boxes
     ├── HistorySidebar    last 10 questions (click to ask again)
-    ├── ResultTabs        Result · SQL · Agent Trace
+    ├── ResultTabs        Result · Chart · SQL · Agent Trace
     ├── DataTable         formatted result table
+    ├── ChartView         bar / line / pie from the backend's suggestion, switchable (lazy-loaded)
     ├── SqlView           highlighted SQL + Copy button
     ├── TraceTimeline     vertical timeline of the agent's steps
-    └── SchemaPanel       slide-in list of tables, columns and descriptions (GET /schema)
+    ├── SchemaPanel       slide-in list of tables, columns and descriptions (GET /schema)
+    ├── ConnectionPanel   connect another database: test, read-only check, table picker
+    ├── RulesList         rules taught for the current database (in the connection panel)
+    └── TeachBox          "Wrong answer? Teach the agent a rule" under every answer
 ```
 
 ### How data flows
@@ -63,7 +68,7 @@ src/
 
 ### Things worth knowing
 - **The loading animation is simulated.** `POST /ask` returns one response, so the browser can't see which step the agent is on. `LoadingSteps` advances on a timer, and the **real** step timings appear in the Agent Trace tab.
-- **Numbers are formatted from the column name.** `...INR` / `Revenue` / `Amount` get ₹, `...Pct` gets %, and IDs and years get no commas. See `utils/format.js`.
+- **Numbers are formatted from the column name.** `...USD` gets $ (also EUR €, GBP £), `...INR` / `Revenue` / `Amount` get ₹, `...Pct` gets %, and IDs and years get no commas. See `utils/format.js`.
 - **History is kept in memory only.** Reloading the page clears it, by design for a demo.
 - **Demo questions live in [`EXAMPLE_QUESTIONS.txt`](../EXAMPLE_QUESTIONS.txt)**, not in the UI. Copy one into the question box to ask it.
 

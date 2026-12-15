@@ -50,7 +50,42 @@ export function refreshSchema() {
   return request("/schema/refresh", { method: "POST" });
 }
 
-/** POST /ask ->{ question, sql, explanation, columns, rows, trace, trace_url, error, ... } */
+/** POST /ask ->{ question, sql, explanation, columns, rows, chart, trace, trace_url, rules_applied, error, ... } */
 export function askQuestion(question) {
   return request("/ask", { method: "POST", body: JSON.stringify({ question }) });
+}
+
+/** GET /connection -> the database the agent uses now { server, database, read_only, is_default, ... } */
+export function getConnection() {
+  return request("/connection");
+}
+
+/** POST /connection/test -> { message, read_only, write_access, tables: [{name, columns, approx_tokens}] } */
+export function testConnection(form) {
+  return request("/connection/test", { method: "POST", body: JSON.stringify(form) });
+}
+
+/** POST /connection -> switch the agent to this database; returns the new getConnection() shape */
+export function connectDatabase(form) {
+  return request("/connection", { method: "POST", body: JSON.stringify(form) });
+}
+
+/** POST /connection/reset -> back to the demo database from .env */
+export function resetConnection() {
+  return request("/connection/reset", { method: "POST" });
+}
+
+/** GET /rules -> { database, rules: [{id, text, question, created_at}] } for the current database */
+export function getRules() {
+  return request("/rules");
+}
+
+/** POST /rules -> teach the agent a business rule for the current database */
+export function addRule(text, question) {
+  return request("/rules", { method: "POST", body: JSON.stringify({ text, question }) });
+}
+
+/** DELETE /rules/{id} -> forget a rule */
+export function deleteRule(id) {
+  return request(`/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

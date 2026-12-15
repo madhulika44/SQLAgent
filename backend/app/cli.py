@@ -6,6 +6,7 @@ Run from the backend/ folder:
     python -m app.cli "Top 5 restaurants by revenue" --rows 5
     python -m app.cli "..." --json            # full result as JSON (same shape as POST /ask)
     python -m app.cli --show-schema           # print the schema text sent to the LLM
+    python -m app.cli --check-langfuse        # are the LANGFUSE_* keys in .env right?
 """
 
 import argparse
@@ -72,6 +73,7 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="print the full result as JSON")
     parser.add_argument("--no-trace", action="store_true", help="hide the step-by-step trace")
     parser.add_argument("--show-schema", action="store_true", help="print the schema text the LLM sees")
+    parser.add_argument("--check-langfuse", action="store_true", help="check the Langfuse keys in .env")
     args = parser.parse_args()
 
     # Windows terminals default to a legacy code page; force UTF-8 so names print correctly.
@@ -79,6 +81,9 @@ def main() -> int:
     logging.basicConfig(level=get_settings().log_level.upper(),
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S")
 
+    if args.check_langfuse:
+        observability.check_connection()      # logs on / off / keys rejected / unreachable
+        return 0 if observability.get_langfuse() else 1
     if args.show_schema:
         text = get_schema().to_prompt_text()
         print(text)

@@ -9,11 +9,17 @@ export default function InfoBar({ result }) {
     { label: "Total time", value: formatDuration(result.total_time_ms) },
     { label: "Rows", value: result.truncated ? `${result.row_count} (truncated)` : result.row_count },
   ];
+  // Rules taught from the UI that were in the prompt - visible proof that teaching worked.
+  if (result.rules_applied?.length) {
+    items.push({ label: "Taught rules used", value: result.rules_applied.length, highlight: true,
+                 title: result.rules_applied.join("\n") });
+  }
 
   return (
     <div className="info-bar">
       {items.map((item) => (
-        <span key={item.label} className={`info-bar__item ${item.highlight ? "info-bar__item--highlight" : ""}`}>
+        <span key={item.label} className={`info-bar__item ${item.highlight ? "info-bar__item--highlight" : ""}`}
+              title={item.title}>
           <span className="info-bar__label">{item.label}</span>
           <strong>{item.value}</strong>
         </span>

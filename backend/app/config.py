@@ -58,6 +58,9 @@ class Settings(BaseSettings):
 
     # --- API (Phase 4) ---
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
+    # Let users connect the agent to their own database from the UI.
+    # Turn off when people who shouldn't choose the API's database can reach it.
+    allow_custom_connections: bool = True
     log_level: str = "INFO"
 
     @property

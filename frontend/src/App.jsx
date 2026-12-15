@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { askQuestion, getHealth } from "./api";
+import { askQuestion, getConnection, getHealth } from "./api";
+import ConnectionPanel from "./components/ConnectionPanel";
 import HistorySidebar from "./components/HistorySidebar";
 import InfoBar from "./components/InfoBar";
 import LoadingSteps from "./components/LoadingSteps";
@@ -8,6 +9,7 @@ import QuestionBox from "./components/QuestionBox";
 import ResultTabs from "./components/ResultTabs";
 import SchemaPanel from "./components/SchemaPanel";
 import StatusPill from "./components/StatusPill";
+import TeachBox from "./components/TeachBox";
 
 const HEALTH_CHECK_INTERVAL_MS = 30_000;
 const MAX_HISTORY = 10;
@@ -28,6 +30,8 @@ function statusOf(result) {
  *   askError   - set when the request itself failed (backend down, 422, ...)
  *   history    - last 10 questions, newest first (in memory: gone after a page reload)
  *   health     - last GET /health response; healthOffline = it couldn't be reached
+ *   connection - GET /connection response: the database the agent is using now.
+ *                connectionId changes on every switch, which resets the schema panel.
  */
 export default function App() {
   const [question, setQuestion] = useState("");
@@ -39,24 +43,48 @@ export default function App() {
   const [health, setHealth] = useState(null);
   const [healthOffline, setHealthOffline] = useState(false);
   const [schemaOpen, setSchemaOpen] = useState(false);
-  // Stable function so SchemaPanel's Escape-key listener isn't re-created on every render.
+  const [connection, setConnection] = useState(null);
+  const [connectionId, setConnectionId] = useState(0);
+  const [connectionOpen, setConnectionOpen] = useState(false);
+  // Stable functions so the panels' Escape-key listeners aren't re-created on every render.
   const closeSchema = useCallback(() => setSchemaOpen(false), []);
+  const closeConnection = useCallback(() => setConnectionOpen(false), []);
+
+  const checkHealth = useCallback(async () => {
+    try {
+      setHealth(await getHealth());
+      setHealthOffline(false);
+    } catch {
+      setHealthOffline(true);
+    }
+  }, []);
 
   // Check /health on start-up and then every 30 seconds, so the pill turns
   // red if the backend is stopped mid-demo (and green again when it's back).
   useEffect(() => {
-    async function checkHealth() {
-      try {
-        setHealth(await getHealth());
-        setHealthOffline(false);
-      } catch {
-        setHealthOffline(true);
-      }
-    }
     checkHealth();
     const timer = setInterval(checkHealth, HEALTH_CHECK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [checkHealth]);
+
+  // Which database is in use. Re-read when the backend comes back online
+  // (a restarted backend is back on the demo database).
+  useEffect(() => {
+    if (healthOffline) return;
+    getConnection().then(setConnection).catch(() => setConnection(null));
+  }, [healthOffline]);
+
+  /** After switching databases: old answers and history belong to the old database. */
+  function handleConnected(info) {
+    setConnection(info);
+    setConnectionId((id) => id + 1);
+    setConnectionOpen(false);
+    setResult(null);
+    setAskError(null);
+    setQuestion("");
+    setHistory([]);
+    checkHealth();
+  }
 
   function addToHistory(text, status) {
     setHistory((previous) => {
@@ -90,17 +118,24 @@ export default function App() {
     <div className="app">
       <header className="app-header">
         <h1 className="app-title">
-          SQL Agent <span>- Food Delivery Analytics</span>
+          SQL Agent <span>- {!connection || connection.is_default ? "Food Delivery Analytics" : connection.database}</span>
         </h1>
         <div className="app-header-actions">
           <StatusPill health={health} offline={healthOffline} />
+          <button className="header-button" onClick={() => setConnectionOpen(true)}
+                  title="Choose which database the agent queries">
+            🗄 {connection ? connection.database : "Database"}
+          </button>
           <button className="header-button" onClick={() => setSchemaOpen(true)}>
             ☰ Schema
           </button>
         </div>
       </header>
 
-      <SchemaPanel open={schemaOpen} onClose={closeSchema} />
+      {/* key: a new connection remounts the panel, so it loads the new database's schema. */}
+      <SchemaPanel key={connectionId} open={schemaOpen} onClose={closeSchema} />
+      <ConnectionPanel open={connectionOpen} onClose={closeConnection} connection={connection}
+                       onConnected={handleConnected} />
 
       <aside className="app-sidebar">
         <HistorySidebar history={history} onSelect={handleAsk} disabled={loading} />
@@ -117,11 +152,15 @@ export default function App() {
           </MessageBox>
         )}
 
-        {result && <ResultView key={answerId} result={result} />}
+        {result && <ResultView key={answerId} result={result} onRetry={handleAsk} loading={loading} />}
 
         {!loading && !result && !askError && (
           <div className="empty-state">
-            <h2>Ask anything about orders, restaurants, riders or customers</h2>
+            <h2>
+              {!connection || connection.is_default
+                ? "Ask anything about orders, restaurants, riders or customers"
+                : `Ask anything about ${connection.database}`}
+            </h2>
             <p>Type a question above. The agent writes the SQL,
               runs it on SQL Server and shows you the answer.</p>
           </div>
@@ -131,8 +170,8 @@ export default function App() {
   );
 }
 
-/** Everything shown for one /ask response. */
-function ResultView({ result }) {
+/** Everything shown for one /ask response. onRetry asks the same question again (after teaching a rule). */
+function ResultView({ result, onRetry, loading }) {
   const declined = !result.error && !result.sql;
 
   return (
@@ -152,7 +191,16 @@ function ResultView({ result }) {
         </MessageBox>
       )}
 
+      {result.assumptions?.length > 0 && (
+        <MessageBox variant="warning" title="The agent made assumptions">
+          {result.assumptions.map((a) => `• ${a}`).join("\n")}
+          {"\n"}If your business defines it differently, teach the agent the rule below and it will use it from now on.
+        </MessageBox>
+      )}
+
       <ResultTabs result={result} />
+
+      <TeachBox question={result.question} onRetry={onRetry} disabled={loading} />
     </>
   );
 }

@@ -9,7 +9,7 @@ FastAPI uses them to:
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
 
 # ---------------------------------------------------------------------
@@ -57,6 +57,8 @@ class AskResponse(BaseModel):
     trace: list[TraceStepModel]
     error: str | None
     trace_url: str | None = None      # this run in Langfuse (None when tracing is off)
+    rules_applied: list[str] = []     # business rules taught from the UI that were in the prompt
+    assumptions: list[str] = []       # business definitions the LLM had to choose itself
     chart: ChartSuggestion
 
 
@@ -114,6 +116,75 @@ class SchemaResponse(BaseModel):
     relationships: list[SchemaRelationship]
     loaded_at: str
     load_time_ms: int
+
+
+# ---------------------------------------------------------------------
+# /connection: point the agent at another database
+# ---------------------------------------------------------------------
+class ConnectionRequest(BaseModel):
+    server: str = Field(..., min_length=1, max_length=255, examples=["localhost\\SQLEXPRESS"])
+    database: str = Field(..., min_length=1, max_length=128, examples=["AdventureWorks2022"])
+    auth: Literal["sql", "windows"] = "sql"
+    username: str = Field("", max_length=128)
+    # SecretStr: never shown when the request is printed or logged.
+    password: SecretStr = SecretStr("")
+    trust_server_certificate: bool = True
+    tables: list[str] | None = None       # None = all tables (used by POST /connection only)
+    business_context: str = Field("", max_length=4000)
+
+    @field_validator("server", "database", "username")
+    @classmethod
+    def strip(cls, value: str) -> str:
+        return value.strip()
+
+
+class TableSummary(BaseModel):
+    name: str
+    columns: int
+    approx_tokens: int                # rough size of this table in the LLM prompt
+
+
+class ConnectionTestResponse(BaseModel):
+    message: str                      # "Connected to X as Y"
+    read_only: bool
+    write_access: list[str]           # why the login could change data
+    tables: list[TableSummary]
+
+
+class ConnectionInfo(BaseModel):
+    """The active connection - everything except the password."""
+    server: str
+    database: str
+    auth: Literal["sql", "windows"]
+    username: str
+    trust_server_certificate: bool
+    tables: list[str] | None
+    business_context: str
+    is_default: bool
+    read_only: bool
+    write_access: list[str]
+    custom_connections_allowed: bool
+
+
+# ---------------------------------------------------------------------
+# /rules: business rules taught from the UI
+# ---------------------------------------------------------------------
+class RuleRequest(BaseModel):
+    text: str = Field(..., min_length=5, max_length=500,
+                      examples=["A delivery is late if it took more than 45 minutes from ordering."])
+    question: str | None = Field(None, max_length=1000)   # the question whose answer was wrong
+
+
+class Rule(BaseModel):
+    id: str
+    text: str
+    question: str | None
+    created_at: str
+
+
+class RulesResponse(BaseModel):
+    database: str
+    rules: list[Rule]
 
 
 # ---------------------------------------------------------------------

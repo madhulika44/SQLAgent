@@ -18,8 +18,8 @@ from app.schema_loader import Column, SchemaInfo, Table
 # parse_llm_response
 # ---------------------------------------------------------------------
 def test_parses_plain_json():
-    sql, explanation = parse_llm_response('{"sql": "SELECT 1", "explanation": "One."}')
-    assert sql == "SELECT 1" and explanation == "One."
+    sql, explanation, assumptions = parse_llm_response('{"sql": "SELECT 1", "explanation": "One."}')
+    assert sql == "SELECT 1" and explanation == "One." and assumptions == []
 
 
 def test_parses_json_inside_markdown_fences():
@@ -33,12 +33,17 @@ def test_parses_json_with_text_around_it():
 
 
 def test_null_sql_means_the_model_declined():
-    sql, explanation = parse_llm_response('{"sql": null, "explanation": "Cannot modify data."}')
+    sql, explanation, _ = parse_llm_response('{"sql": null, "explanation": "Cannot modify data."}')
     assert sql is None and "modify" in explanation
 
 
 def test_empty_string_sql_is_treated_as_declined():
     assert parse_llm_response('{"sql": "  ", "explanation": "x"}')[0] is None
+
+
+def test_assumptions_are_read_when_present():
+    reply = '{"sql": "SELECT 1", "explanation": "x", "assumptions": ["Late = over 30 minutes", ""]}'
+    assert parse_llm_response(reply)[2] == ["Late = over 30 minutes"]
 
 
 @pytest.mark.parametrize("reply", [
@@ -65,11 +70,11 @@ TINY_SCHEMA = SchemaInfo(
 @pytest.fixture
 def agent_env(monkeypatch):
     """Replace the schema and the database with fakes."""
-    monkeypatch.setattr(agent_module, "get_schema", lambda: TINY_SCHEMA)
-    monkeypatch.setattr(agent_module, "is_schema_cached", lambda: True)
+    monkeypatch.setattr(agent_module, "get_schema", lambda profile=None: TINY_SCHEMA)
+    monkeypatch.setattr(agent_module, "is_schema_cached", lambda profile=None: True)
     executed = []
 
-    def fake_run_query(sql, max_rows, settings=None):
+    def fake_run_query(sql, max_rows, settings=None, profile=None):
         executed.append(sql)
         if "Population" in sql:
             raise DatabaseError("Invalid column name 'Population'.")

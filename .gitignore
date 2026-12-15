@@ -20,3 +20,6 @@ demo_results.md
 .idea/
 Thumbs.db
 .DS_Store
+
+# Runtime data (business rules taught from the UI)
+backend/data/

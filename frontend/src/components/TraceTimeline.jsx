@@ -4,6 +4,7 @@ import "./TraceTimeline.css";
 // Friendly names for the step ids the backend uses (backend/app/agent.py).
 const STEP_LABELS = {
   load_schema: "Load schema",
+  apply_rules: "Apply taught rules",
   build_prompt: "Build prompt",
   call_llm: "Ask the LLM",
   llm_fallback: "Switched LLM provider",
