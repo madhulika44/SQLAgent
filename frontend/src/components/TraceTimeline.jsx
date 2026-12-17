@@ -1,4 +1,5 @@
 import { formatDuration } from "../utils/format";
+import StepIO from "./StepIO";
 import "./TraceTimeline.css";
 
 // Friendly names for the step ids the backend uses (backend/app/agent.py).
@@ -75,13 +76,8 @@ export default function TraceTimeline({ trace, attempts, totalTimeMs }) {
                 {step.duration_ms > 0 && (
                   <div className="trace__bar" style={{ width: `${(step.duration_ms / longest) * 100}%` }} />
                 )}
-                {/* SQL is shown for failed attempts (open) and successful runs (collapsed). */}
-                {step.sql && (step.step === "execute_sql" || step.status === "error") && (
-                  <details className="trace__sql" open={step.status === "error"}>
-                    <summary>SQL tried in this step</summary>
-                    <pre>{step.sql}</pre>
-                  </details>
-                )}
+                {/* What actually went in and came out. Failed steps open by themselves. */}
+                <StepIO input={step.input} output={step.output} open={step.status === "error"} />
               </div>
             </li>
           );

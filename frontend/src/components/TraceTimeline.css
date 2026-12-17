@@ -104,27 +104,6 @@
   background: var(--color-border);
 }
 
-.trace__sql {
-  margin-top: var(--space-2);
-  font-size: var(--font-size-sm);
-}
-
-.trace__sql summary {
-  cursor: pointer;
-  color: var(--color-info);
-  font-weight: 600;
-}
-
-.trace__sql pre {
-  margin: var(--space-2) 0 0;
-  padding: var(--space-3);
-  overflow: auto;
-  font-family: var(--font-mono);
-  font-size: 14px;
-  background: var(--color-surface-muted);
-  border-radius: var(--radius);
-}
-
 /* ---- The key demo moments: each kind gets a colour, an icon AND a text badge ---- */
 .trace__step--info .trace__icon {
   background: var(--color-info);

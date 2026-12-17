@@ -1,0 +1,6 @@
+# Extra packages for the technical walkthrough notebook (notebooks/agent_walkthrough.ipynb).
+# Not needed to run the app. Install with:  pip install -r requirements-dev.txt
+-r requirements.txt
+jupyter==1.1.1
+pandas==3.1.2
+matplotlib==3.11.2

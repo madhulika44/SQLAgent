@@ -64,6 +64,7 @@ SQLAgent/
 │   ├── start_demo.ps1         starts backend + frontend and opens the browser
 │   └── run_demo_questions.py  dress rehearsal for the demo -> demo_results.md
 ├── docs/HOW_IT_WORKS.md   beginner-friendly walkthrough of the agent
+├── notebooks/             agent_walkthrough.ipynb: every step run live, for technical demos
 ├── .env.example           every setting, documented
 └── requirements.txt       pinned Python packages
 ```
@@ -192,6 +193,18 @@ How it stays safe with someone else's login:
 One active connection is shared by the whole API, which is right for a single-user demo tool. A multi-user product would keep one per user session.
 
 **Demo idea:** install a free sample database such as **AdventureWorksLT** or **Northwind**, connect it live, and ask a question about it. The agent has never seen it, and nothing in the code changes.
+
+---
+
+## Technical walkthrough notebook
+
+[notebooks/agent_walkthrough.ipynb](notebooks/agent_walkthrough.ipynb) runs the agent **one step at a time** with the real backend code: read the schema → build the prompt → ask the LLM → parse → validator → read-only login → run → chart → self-correction → `agent.ask()` → teach a rule. Each step shows the function, its input and its output, with a talking point for a demo.
+
+```powershell
+pip install -r requirements-dev.txt          # once: jupyter, pandas, matplotlib
+jupyter notebook notebooks\agent_walkthrough.ipynb
+```
+Or open the `.ipynb` in VS Code and pick the `venv` Python as the kernel. It's saved **with the outputs of a real run**, so it doubles as a backup if the LLM is rate-limited during a live demo. Steps 3, 9, 10 and 11 call the LLM: on Groq's free tier, leave ~20 seconds between them.
 
 ---
 

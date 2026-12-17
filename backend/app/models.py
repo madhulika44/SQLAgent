@@ -41,6 +41,8 @@ class TraceStepModel(BaseModel):
     attempt: int | None = None
     sql: str | None = None
     data: dict[str, Any] = {}
+    input: Any = None                 # what went into the step
+    output: Any = None                # what came out of it
 
 
 class AskResponse(BaseModel):

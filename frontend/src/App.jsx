@@ -191,13 +191,6 @@ function ResultView({ result, onRetry, loading }) {
         </MessageBox>
       )}
 
-      {result.assumptions?.length > 0 && (
-        <MessageBox variant="warning" title="The agent made assumptions">
-          {result.assumptions.map((a) => `• ${a}`).join("\n")}
-          {"\n"}If your business defines it differently, teach the agent the rule below and it will use it from now on.
-        </MessageBox>
-      )}
-
       <ResultTabs result={result} />
 
       <TeachBox question={result.question} onRetry={onRetry} disabled={loading} />

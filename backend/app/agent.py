@@ -15,8 +15,9 @@ The SQL Agent: the loop that turns a question into an answer.
            feed the problem back to the LLM and try again
                     (up to AGENT_MAX_RETRIES retries)
 
-Every step is recorded in a TRACE (name, what happened, duration, SQL)
-so the UI can show how the agent "thinks" - and so you can learn from it.
+Every step is recorded in a TRACE (name, what happened, duration, and the
+step's actual INPUT and OUTPUT) so the UI can show exactly how the agent
+"thinks" - and so you can learn from it.
 The same steps are also sent to Langfuse (see observability.py), which keeps
 them after the response is gone.
 
@@ -28,6 +29,7 @@ import logging
 import re
 import time
 from dataclasses import asdict, dataclass, field
+from typing import Any
 
 from app import observability, prompts
 from app import business_rules, connections
@@ -40,6 +42,12 @@ from app.validator import validate_sql
 logger = logging.getLogger(__name__)
 
 MAX_QUESTION_LENGTH = 1000
+TRACE_PREVIEW_ROWS = 5      # rows shown in the execute_sql step's output (the Result tab has them all)
+
+
+def message_dicts(messages: list[ChatMessage]) -> list[dict]:
+    """The conversation as plain dicts, for the trace."""
+    return [{"role": m.role, "content": m.content} for m in messages]
 
 
 @dataclass
@@ -51,6 +59,8 @@ class TraceStep:
     attempt: int | None = None
     sql: str | None = None
     data: dict = field(default_factory=dict)   # extra details (provider, row count, ...)
+    input: Any = None                          # what went into this step (shown in the UI's trace)
+    output: Any = None                         # what came out of it
 
 
 @dataclass
@@ -89,7 +99,9 @@ def parse_llm_response(text: str) -> tuple[str | None, str, list[str]]:
     if start == -1 or end <= start:
         raise ResponseFormatError("no JSON object found in the reply")
     try:
-        data = json.loads(cleaned[start:end + 1])
+        # strict=False: accept raw line breaks inside strings - models often put
+        # multi-line SQL in the "sql" value without escaping the line breaks.
+        data = json.loads(cleaned[start:end + 1], strict=False)
     except json.JSONDecodeError as exc:
         raise ResponseFormatError(f"invalid JSON ({exc.msg})") from exc
     if not isinstance(data, dict) or "sql" not in data:
@@ -167,7 +179,12 @@ class SQLAgent:
                 return
         self._add(result, "load_schema", "ok",
                   f"{len(schema.tables)} tables, {len(schema.relationships)} relationships "
-                  f"({'from cache' if was_cached else 'read from database'})", t)
+                  f"({'from cache' if was_cached else 'read from database'})", t,
+                  input={"server": profile.server, "database": profile.database,
+                         "tables_selected": list(profile.tables) if profile.tables is not None else "all"},
+                  output={"tables": [f"{tb.name}: {', '.join(c.name for c in tb.columns)}" for tb in schema.tables],
+                          "relationships": [f"{r.from_table}.{r.from_column} -> {r.to_table}.{r.to_column}"
+                                            for r in schema.relationships]})
 
         # Step 2: system prompt = rules + schema + business context (+ rules taught from the UI).
         t = time.perf_counter()
@@ -175,14 +192,20 @@ class SQLAgent:
         if result.rules_applied:
             self._add(result, "apply_rules", "info",
                       f"{len(result.rules_applied)} rule(s) taught by users added to the prompt: "
-                      + "; ".join(result.rules_applied), t, data={"rules": result.rules_applied})
+                      + "; ".join(result.rules_applied), t, data={"rules": result.rules_applied},
+                      input={"saved_rules": result.rules_applied},
+                      output="Added to the BUSINESS CONTEXT section of the system prompt (see Build prompt).")
         system_prompt = prompts.build_system_prompt(schema.to_prompt_text(), schema.database,
                                                     self.settings.agent_max_rows, profile.business_context,
                                                     result.rules_applied)
         messages = [ChatMessage("user", prompts.build_question_message(result.question))]
         self._add(result, "build_prompt", "ok",
                   f"System prompt with schema: {len(system_prompt):,} characters "
-                  f"(~{len(system_prompt) // 4:,} tokens)", t)
+                  f"(~{len(system_prompt) // 4:,} tokens)", t,
+                  input={"question": result.question,
+                         "business_context": profile.business_context or "(none)",
+                         "taught_rules": result.rules_applied},
+                  output={"system_prompt": system_prompt, "messages": message_dicts(messages)})
 
         # Step 3: the attempt loop.
         max_attempts = 1 + self.settings.agent_max_retries
@@ -193,11 +216,14 @@ class SQLAgent:
             with observability.observe(f"attempt-{attempt}", as_type="chain") as attempt_span:
                 # 3a. Ask the LLM.
                 t = time.perf_counter()
+                # The system prompt is shown once, in the build_prompt step; here, just the conversation.
+                sent = {"system_prompt": f"(the {len(system_prompt):,}-character prompt from Build prompt)",
+                        "messages": message_dicts(messages)}
                 try:
                     routed = self.router.generate(system_prompt, messages)
                 except AllProvidersFailedError as exc:
                     result.error = str(exc)
-                    self._add(result, "call_llm", "error", str(exc), t, attempt)
+                    self._add(result, "call_llm", "error", str(exc), t, attempt, input=sent, output={"error": str(exc)})
                     attempt_span.update(level="ERROR", status_message=result.error)
                     return
                 for failure in routed.failures:
@@ -213,7 +239,10 @@ class SQLAgent:
                 result.provider = response.provider
                 messages.append(ChatMessage("assistant", response.text))
                 self._add(result, "call_llm", "ok", f"{response.provider} ({response.model}) answered", t, attempt,
-                          data={"provider": response.provider, "model": response.model})
+                          data={"provider": response.provider, "model": response.model},
+                          input=sent,
+                          output={"raw_reply": response.text, "provider": response.provider, "model": response.model,
+                                  "input_tokens": response.input_tokens, "output_tokens": response.output_tokens})
 
                 # 3b. Parse the JSON reply.
                 t = time.perf_counter()
@@ -222,7 +251,9 @@ class SQLAgent:
                 except ResponseFormatError as exc:
                     last_problem = f"Unusable LLM reply: {exc}"
                     self._add(result, "parse_response", "error", last_problem, t, attempt,
-                              data={"raw_reply": response.text[:500]})
+                              data={"raw_reply": response.text[:500]}, input=response.text,
+                              output={"error": str(exc),
+                                      "sent_back_to_llm": prompts.build_format_error_message(str(exc))})
                     messages.append(ChatMessage("user", prompts.build_format_error_message(str(exc))))
                     attempt_span.update(level="WARNING", status_message=last_problem)
                     continue
@@ -231,10 +262,17 @@ class SQLAgent:
                 if sql is None:
                     # The model declined: unanswerable, or a request to modify data.
                     result.sql = None
-                    self._add(result, "parse_response", "info", f"No SQL generated: {explanation}", t, attempt)
+                    self._add(result, "parse_response", "info", f"No SQL generated: {explanation}", t, attempt,
+                              input=response.text, output={"sql": None, "explanation": explanation})
                     attempt_span.update(output={"declined": explanation})
                     return
-                self._add(result, "parse_response", "ok", "Got SQL and explanation", t, attempt, sql=sql)
+                # Assumptions aren't shown on the answer itself; the trace keeps them for anyone checking.
+                detail = "Got SQL and explanation"
+                if assumptions:
+                    detail += ". Assumed: " + "; ".join(assumptions)
+                self._add(result, "parse_response", "ok", detail, t, attempt, sql=sql,
+                          data={"assumptions": assumptions}, input=response.text,
+                          output={"sql": sql, "explanation": explanation, "assumptions": assumptions})
 
                 # 3c. Validate (guardrail #2).
                 t = time.perf_counter()
@@ -245,14 +283,17 @@ class SQLAgent:
                                 status_message=check.reason or None)
                 if not check.is_valid:
                     last_problem = f"Validator rejected the query: {check.reason}"
-                    self._add(result, "validate_sql", "error", last_problem, t, attempt, sql=sql)
+                    self._add(result, "validate_sql", "error", last_problem, t, attempt, sql=sql, input=sql,
+                              output={"valid": False, "reason": check.reason,
+                                      "sent_back_to_llm": prompts.build_validation_error_message(check.reason)})
                     messages.append(ChatMessage("user", prompts.build_validation_error_message(check.reason)))
                     attempt_span.update(level="WARNING", status_message=last_problem)
                     continue
                 result.sql = check.sql
                 self._add(result, "validate_sql", "ok",
                           "Passed: single read-only SELECT" + (f"; {'; '.join(check.changes)}" if check.changes else ""),
-                          t, attempt, sql=check.sql)
+                          t, attempt, sql=check.sql, input=sql,
+                          output={"valid": True, "changes": check.changes, "sql_to_run": check.sql})
 
                 # 3d. Execute with the read-only login (guardrail #3).
                 t = time.perf_counter()
@@ -269,7 +310,10 @@ class SQLAgent:
                                             "columns": query.columns, "first_rows": query.rows[:10]})
                 if query is None:
                     last_problem = f"SQL Server error: {db_error}"
-                    self._add(result, "execute_sql", "error", last_problem, t, attempt, sql=check.sql)
+                    self._add(result, "execute_sql", "error", last_problem, t, attempt, sql=check.sql,
+                              input=check.sql,
+                              output={"error": db_error,
+                                      "sent_back_to_llm": prompts.build_database_error_message(db_error)})
                     messages.append(ChatMessage("user", prompts.build_database_error_message(db_error)))
                     attempt_span.update(level="WARNING", status_message=last_problem)
                     continue
@@ -278,7 +322,9 @@ class SQLAgent:
                 result.row_count, result.truncated = len(query.rows), query.truncated
                 self._add(result, "execute_sql", "ok",
                           f"Returned {result.row_count} row(s)" + (" (truncated)" if query.truncated else ""),
-                          t, attempt, sql=check.sql, data={"row_count": result.row_count})
+                          t, attempt, sql=check.sql, data={"row_count": result.row_count}, input=check.sql,
+                          output={"columns": query.columns, "first_rows": query.rows[:TRACE_PREVIEW_ROWS],
+                                  "row_count": result.row_count, "truncated": query.truncated})
                 attempt_span.update(output={"sql": check.sql, "row_count": result.row_count})
                 return   # success
 
@@ -290,7 +336,8 @@ class SQLAgent:
     # -----------------------------------------------------------------
     @staticmethod
     def _add(result: AgentResult, step: str, status: str, detail: str, started: float | None = None,
-             attempt: int | None = None, sql: str | None = None, data: dict | None = None) -> None:
+             attempt: int | None = None, sql: str | None = None, data: dict | None = None,
+             input: Any = None, output: Any = None) -> None:
         duration = int((time.perf_counter() - started) * 1000) if started is not None else 0
-        result.trace.append(TraceStep(step, status, detail, duration, attempt, sql, data or {}))
+        result.trace.append(TraceStep(step, status, detail, duration, attempt, sql, data or {}, input, output))
         logger.debug("[%s] %s: %s", status, step, detail)

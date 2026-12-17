@@ -41,6 +41,11 @@ def test_empty_string_sql_is_treated_as_declined():
     assert parse_llm_response('{"sql": "  ", "explanation": "x"}')[0] is None
 
 
+def test_raw_line_breaks_inside_the_sql_string_are_accepted():
+    reply = '{"sql": "SELECT 1\nFROM dbo.Cities", "explanation": "x"}'   # a real line break, not \\n
+    assert parse_llm_response(reply)[0] == "SELECT 1\nFROM dbo.Cities"
+
+
 def test_assumptions_are_read_when_present():
     reply = '{"sql": "SELECT 1", "explanation": "x", "assumptions": ["Late = over 30 minutes", ""]}'
     assert parse_llm_response(reply)[2] == ["Late = over 30 minutes"]
@@ -85,6 +90,28 @@ def agent_env(monkeypatch):
 
 
 SETTINGS = Settings(_env_file=None, agent_max_retries=3)
+
+
+def test_trace_records_input_and_output_of_each_step(agent_env, fake_router):
+    router = fake_router(['{"sql": "SELECT c.CityName FROM dbo.Cities AS c", "explanation": "All cities"}'])
+    steps = {s.step: s for s in SQLAgent(SETTINGS, router).ask("List cities").trace}
+    assert "List cities" in steps["build_prompt"].output["messages"][0]["content"]
+    assert steps["call_llm"].output["raw_reply"].startswith('{"sql"')
+    assert steps["parse_response"].output["sql"] == "SELECT c.CityName FROM dbo.Cities AS c"
+    assert "TOP" in steps["validate_sql"].output["sql_to_run"]
+    assert steps["execute_sql"].output["first_rows"] == [["Bengaluru"], ["Mumbai"]]
+
+
+def test_failed_step_shows_what_was_sent_back_to_the_llm(agent_env, fake_router):
+    router = fake_router([
+        '{"sql": "SELECT c.Population FROM dbo.Cities AS c", "explanation": "x"}',
+        '{"sql": "SELECT c.CityName FROM dbo.Cities AS c", "explanation": "fixed"}',
+    ])
+    trace = SQLAgent(SETTINGS, router).ask("City populations").trace
+    failed = next(s for s in trace if s.step == "execute_sql" and s.status == "error")
+    assert "Population" in failed.output["sent_back_to_llm"]
+    second_call = [s for s in trace if s.step == "call_llm"][1]
+    assert "Population" in second_call.input["messages"][-1]["content"]
 
 
 def test_happy_path_first_attempt(agent_env, fake_router):

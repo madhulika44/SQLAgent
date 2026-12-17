@@ -1,0 +1,133 @@
+.step-io {
+  margin-top: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.step-io summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--color-info);
+}
+
+.step-io__grid {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.step-io__label {
+  margin: 0 0 var(--space-1);
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+}
+
+.step-io__fields {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.step-io__field {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .step-io__field {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+}
+
+.step-io__field dt {
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.step-io__field dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.step-io__inline {
+  overflow-wrap: anywhere;
+}
+
+.step-io__muted {
+  color: var(--color-text-muted);
+}
+
+/* Long text (system prompt, raw replies, SQL): scroll inside the box, not the page. */
+.step-io__text {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.step-io__list {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.step-io__messages {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step-io__message {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--color-info);
+}
+
+.step-io__message--assistant {
+  border-left-color: var(--color-success);
+}
+
+.step-io__role {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.step-io__table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.step-io__table table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.step-io__table th,
+.step-io__table td {
+  padding: var(--space-1) var(--space-3);
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.step-io__table th {
+  background: var(--color-surface-muted);
+}
